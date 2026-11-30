@@ -73,17 +73,38 @@ export async function run(page, ctx, config, hooks, log) {
         try { activity = JSON.parse(sessionStorage.getItem('__byyxt_autoplay__') || '{}'); } catch {}
         const onList = /\/statudentsHomeDetails\/?$/.test(location.pathname);
         const limited = /登录超过最大限制数|登录设备数超限|已在别处登录|账号在其它设备登录|无权访问|没有访问权限/.test(document.body?.innerText || '');
-        return { pending, videos: videos.length, onList, limited, activity };
+        const video = onList ? null : document.querySelector('video');
+        const playback = video && {
+          elapsedSeconds: Math.floor(video.currentTime),
+          durationSeconds: Number.isFinite(video.duration) ? Math.floor(video.duration) : null,
+          rate: video.playbackRate,
+          paused: video.paused,
+          ended: video.ended,
+        };
+        return { pending, videos: videos.length, onList, limited, activity, playback };
       }).catch(() => null);
       if (state) {
         if (state.limited) return { stopReason: 'limited', pending };
         if (state.onList && state.videos > 0) pending = state.pending;
-        const status = state.activity.paused ? '已暂停' : state.onList ? '任务列表' : '播放页面';
-        const key = JSON.stringify([status, pending]);
+        const { playback } = state;
+        const current = state.onList ? '' : String(state.activity.currentName || '').slice(0, 120);
+        let status = '等待播放器';
+        if (state.onList) status = '任务列表';
+        if (playback) status = playback.ended ? '本节播放结束' : playback.paused ? '等待播放' : '正在播放';
+        if (state.activity.paused) status = '已暂停';
+
+        const percent = playback?.durationSeconds > 0
+          ? Math.min(100, Math.floor(playback.elapsedSeconds / playback.durationSeconds * 100))
+          : null;
+        const key = JSON.stringify([status, current, pending, playback?.rate,
+          playback ? Math.floor(playback.elapsedSeconds / 15) : null]);
         if (key !== lastStatus) {
           lastStatus = key;
-          log(status + (pending === undefined ? '' : '，未完成 ' + pending));
-          hooks.onProgress({ time: new Date().toISOString(), status, pending });
+          const progress = percent === null ? '' : '，本节播放 ' + percent + '%';
+          log(status + (current ? '：' + current : '') + progress +
+            (playback ? '，' + playback.rate + '×' : '') +
+            (pending === undefined ? '' : '，未完成 ' + pending));
+          hooks.onProgress({ time: new Date().toISOString(), status, pending, current, percent, playback });
         }
         if (state.activity.stopped) return { stopReason: 'cancelled', pending };
         if (state.onList && state.videos > 0 && pending === 0) return { stopReason: 'done', pending };
