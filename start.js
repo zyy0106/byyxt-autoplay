@@ -106,7 +106,7 @@ async function chooseTarget(replacing) {
 
 async function checkEnvironment(config) {
   const { pw, browserOptions } = await ensureDependencies(config, log);
-  const browser = await pw.chromium.launch(browserOptions);
+  const browser = await pw.chromium.launch({ ...browserOptions, chromiumSandbox: true });
   try {
     const page = await browser.newPage();
     await page.setContent('<title>byyxt diagnostic</title>');

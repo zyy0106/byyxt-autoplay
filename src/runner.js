@@ -7,6 +7,7 @@ export async function launchBrowser(ctx, log) {
   const launchOpts = {
     ...ctx.browserOptions,
     headless: false,
+    chromiumSandbox: true,
     viewport: { width: 1440, height: 900 },
   };
   const profileDir = path.join(ctx.dataDir, 'browser');
