@@ -64,3 +64,15 @@ test('invalid config is rejected and another process keeps ownership of its lock
   assert.equal(run(['--target', target]).status, 1);
   assert.equal(readFileSync(lockFile, 'utf8'), String(process.pid));
 });
+
+test('cancelling a course address change keeps the saved address', t => {
+  const { data, run } = sandbox(t);
+  run();
+  const file = path.join(data, 'config.local.json');
+  const saved = JSON.stringify({ targetUrl: target + '&tab=6&form=detail' });
+  writeFileSync(file, saved);
+  const result = run(['--choose-target']);
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /更换课程地址/);
+  assert.equal(readFileSync(file, 'utf8'), saved);
+});

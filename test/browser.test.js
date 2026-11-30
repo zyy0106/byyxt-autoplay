@@ -20,6 +20,14 @@ async function fixture(t) {
     response.setHeader('content-type', 'text/html; charset=utf-8');
     if (url.searchParams.has('denied')) return response.writeHead(403).end('denied');
     if (url.searchParams.has('limited')) return response.end('登录设备数超限');
+    if (url.pathname === '/login') return response.end('<a href="/signed-in">Sign in</a>');
+    if (url.pathname === '/signed-in') {
+      response.setHeader('set-cookie', 'fixture-session=1; Path=/');
+      return response.end('<script>localStorage.setItem("token_fixture", "local-test")</script>');
+    }
+    if (url.searchParams.has('login') && !request.headers.cookie?.includes('fixture-session=1')) {
+      return response.writeHead(302, { location: '/login' }).end();
+    }
     const done = url.searchParams.has('done') ? 'Union' : '';
     response.end(`<script>localStorage.setItem("token_fixture", "local-test")</script>
       <div class="categroy_item">
@@ -47,6 +55,15 @@ test('official-page flow checks session, HTTP rejection and device limits', asyn
   assert.equal(await ensureLogin(page, url, noop), 'ready');
   assert.equal(await ensureLogin(page, url + '?denied', noop), 'auth');
   assert.equal(await ensureLogin(page, url + '?limited', noop), 'limited');
+});
+
+test('after manual sign-in returns to the exact saved course URL with its extra parameters', { timeout: 15000 }, async t => {
+  const { page, url } = await fixture(t);
+  const target = url + '?training_id=1&spu_guid=2&tab=6&form=detail&login=1';
+  const result = ensureLogin(page, target, noop);
+  await page.getByRole('link', { name: 'Sign in' }).click({ timeout: 5000 });
+  assert.equal(await result, 'ready');
+  assert.equal(page.url(), target);
 });
 
 test('completed state is read from the list and reported to disk', async t => {

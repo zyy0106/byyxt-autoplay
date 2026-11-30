@@ -80,8 +80,8 @@ function validateTarget(raw) {
   return url.href;
 }
 
-async function chooseTarget() {
-  console.log('\n首次使用');
+async function chooseTarget(replacing) {
+  console.log(replacing ? '\n更换课程地址' : '\n首次使用');
   console.log('1. 在博雅云学堂打开课程，进入「学习任务」。');
   console.log('2. 复制包含 statudentsHomeDetails 的完整地址。');
   console.log('3. 粘贴到这里并按回车。直接按回车可取消。');
@@ -153,12 +153,13 @@ process.on('SIGTERM', () => void cleanup(143));
 async function main() {
   const argv = process.argv.slice(2);
   if (argv.includes('--help')) {
-    console.log('用法: 双击 start.bat，或 node start.js [--target URL] [--browser auto|edge|chrome|chromium] [--limit N] [--check]');
+    console.log('用法: 双击 start.bat，或 node start.js [--target URL] [--browser auto|edge|chrome|chromium] [--limit N] [--check] [--choose-target]');
     return;
   }
   if (Number(process.versions.node.split('.')[0]) < 20) throw new Error('需要 Node.js 20 或以上。');
   const check = argv.includes('--check');
-  const args = readArgs(argv.filter(option => option !== '--check'));
+  const replacing = argv.includes('--choose-target');
+  const args = readArgs(argv.filter(option => !['--check', '--choose-target'].includes(option)));
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const config = {
     ...defaults,
@@ -188,8 +189,8 @@ async function main() {
   reporter.update({ time: new Date().toISOString(), status: '准备启动' });
 
   fs.rmSync(resultPath, { force: true });
-  if (!config.targetUrl) {
-    config.targetUrl = await chooseTarget();
+  if (replacing || !config.targetUrl) {
+    config.targetUrl = await chooseTarget(replacing);
     if (!config.targetUrl) {
       reporter.update({ time: new Date().toISOString(), status: '已取消初始化', finished: true });
       log('已取消初始化。');
@@ -205,10 +206,12 @@ async function main() {
     }
     fs.writeFileSync(localConfig + '.tmp', JSON.stringify(persisted, null, 2) + '\n');
     fs.renameSync(localConfig + '.tmp', localConfig);
+    log('已保存课程地址。');
   } else {
     config.targetUrl = validateTarget(config.targetUrl);
   }
 
+  console.log('本次打开的课程地址：' + config.targetUrl);
   log('正在检查浏览器运行环境…');
   const dependencies = await ensureDependencies(config, log);
   const ctx = { projectDir: __dirname, dataDir, ...dependencies };
@@ -233,7 +236,7 @@ async function main() {
     limited: '平台提示设备或权限受限，请在官方页面处理。',
     auth: '平台拒绝访问或会话已失效，请重新启动并检查登录状态。',
     timeout: '本次运行已超时，请查看任务列表。',
-    'login-timeout': '等待网页登录超时。',
+    'login-timeout': '等待课程任务页超时。请在程序打开的浏览器完成登录，或用「更换课程地址」核对链接。',
     cancelled: '本次运行已停止。',
   };
   log(descriptions[summary.stopReason] || '运行结束: ' + summary.stopReason);
