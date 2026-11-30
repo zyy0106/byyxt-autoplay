@@ -16,6 +16,8 @@
   const CFG = {
     autoStart: true,          // 进入任务详情页后自动开始
     limit: 0,
+    playbackRate: null,
+    mute: false,
     doneWaitMs: 3500,         // 服务端确认完成后的停留时间
     sectionTimeoutMs: 30000,  // 等待课程区域/视频出现的超时
     maxWatchMs: 45 * 60 * 1000, // 单个视频最长等待(到时间还没完成就跳过)
@@ -260,7 +262,16 @@
     return null;
   }
 
+  const configuredVideos = new WeakSet();
+
   async function watchVideo(video, revision) {
+    if (!configuredVideos.has(video)) {
+      configuredVideos.add(video);
+      if (CFG.mute === true) video.muted = true;
+      if (Number.isFinite(CFG.playbackRate) && CFG.playbackRate >= 0.25 && CFG.playbackRate <= 16) {
+        try { video.playbackRate = CFG.playbackRate; } catch {}
+      }
+    }
     const start = Date.now();
     let mediaError = false;
     const markError = () => { mediaError = true; };

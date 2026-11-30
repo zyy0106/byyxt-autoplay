@@ -28,7 +28,12 @@ export async function run(page, ctx, config, hooks, log) {
   const { targetUrl } = config;
   const limit = Number(config.limit || 0);
   const timeoutMs = Number(config.timeoutMs || 8 * 60 * 60 * 1000);
-  const inject = { maxWatchMs: config.maxWatchMs, limit };
+  const inject = {
+    maxWatchMs: config.maxWatchMs,
+    playbackRate: config.playbackRate,
+    mute: config.mute,
+    limit,
+  };
   const source = readUserscript(ctx);
   const origin = new URL(targetUrl).origin;
   await page.addInitScript({

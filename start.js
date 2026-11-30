@@ -15,6 +15,8 @@ const dataDir = process.platform === 'win32'
 const defaults = {
   targetUrl: '',
   browser: 'auto',
+  playbackRate: null,
+  mute: false,
   limit: 0,
   timeoutMs: 28800000,
   maxWatchMs: 2700000,
@@ -59,11 +61,15 @@ function readArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const option = argv[i];
     if (option === '--headful') continue;
-    const key = { '--target': 'targetUrl', '--browser': 'browser', '--limit': 'limit' }[option];
+    if (option === '--mute') {
+      config.mute = true;
+      continue;
+    }
+    const key = { '--target': 'targetUrl', '--browser': 'browser', '--limit': 'limit', '--rate': 'playbackRate' }[option];
     if (!key || !argv[i + 1] || argv[i + 1].startsWith('--')) {
       throw new Error('启动参数无效，请查看 --help。');
     }
-    config[key] = key === 'limit' ? Number(argv[++i]) : argv[++i];
+    config[key] = ['limit', 'playbackRate'].includes(key) ? Number(argv[++i]) : argv[++i];
   }
   return config;
 }
@@ -153,7 +159,7 @@ process.on('SIGTERM', () => void cleanup(143));
 async function main() {
   const argv = process.argv.slice(2);
   if (argv.includes('--help')) {
-    console.log('用法: 双击 start.bat，或 node start.js [--target URL] [--browser auto|edge|chrome|chromium] [--limit N] [--check] [--choose-target]');
+    console.log('用法: 双击 start.bat，或 node start.js [--target URL] [--browser auto|edge|chrome|chromium] [--limit N] [--rate N] [--mute] [--check] [--choose-target]');
     return;
   }
   if (Number(process.versions.node.split('.')[0]) < 20) throw new Error('需要 Node.js 20 或以上。');
@@ -175,6 +181,11 @@ async function main() {
     }
   }
   if (!['auto', 'edge', 'chrome', 'chromium'].includes(config.browser)) throw new Error('browser 必须是 auto、edge、chrome 或 chromium。');
+  if (config.playbackRate !== null &&
+      (!Number.isFinite(config.playbackRate) || config.playbackRate < 0.25 || config.playbackRate > 16)) {
+    throw new Error('配置项 playbackRate 必须是 0.25 到 16 之间的数字，或 null。');
+  }
+  if (typeof config.mute !== 'boolean') throw new Error('配置项 mute 必须是布尔值。');
   if (typeof config.targetUrl !== 'string') throw new Error('配置项 targetUrl 必须是字符串。');
   if (check) {
     if (config.targetUrl) validateTarget(config.targetUrl);
@@ -200,7 +211,7 @@ async function main() {
     const localConfig = path.join(dataDir, 'config.local.json');
     const persisted = { targetUrl: config.targetUrl };
     const previous = readConfigFile('config.local.json');
-    for (const key of ['browser', 'limit', 'timeoutMs', 'maxWatchMs']) {
+    for (const key of ['browser', 'limit', 'timeoutMs', 'maxWatchMs', 'playbackRate', 'mute']) {
       const localValue = previous[key];
       if (localValue !== undefined) persisted[key] = localValue;
     }

@@ -1,6 +1,8 @@
 {
   "targetUrl": "",
   "browser": "auto",
+  "playbackRate": null,
+  "mute": false,
   "limit": 0,
   "timeoutMs": 28800000,
   "maxWatchMs": 2700000
