@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { createInterface } from 'node:readline/promises';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { ensureDependencies } from './src/env.js';
 import * as login from './src/login.js';
@@ -71,13 +71,51 @@ function readArgs(argv) {
 function validateTarget(raw) {
   let url;
   try { url = new URL(raw); } catch {}
-  if (url?.origin !== 'https://byyxt.pupedu.cn' || url.username || url.password ||
+  if (typeof raw !== 'string' || url?.origin !== 'https://byyxt.pupedu.cn' || url.username || url.password ||
       !/^\/[A-Za-z0-9_-]+\/statudentsHomeDetails\/?$/.test(url.pathname) ||
       !url.searchParams.get('training_id') || !url.searchParams.get('spu_guid') ||
       url.searchParams.get('training_id') === '你的培训ID' || url.searchParams.get('spu_guid') === '你的课程ID') {
     throw new Error('请粘贴云学堂官方 HTTPS 培训任务详情页地址。');
   }
   return url.href;
+}
+
+async function chooseTarget() {
+  console.log('\n首次使用');
+  console.log('1. 在博雅云学堂打开课程，进入「学习任务」。');
+  console.log('2. 复制包含 statudentsHomeDetails 的完整地址。');
+  console.log('3. 粘贴到这里并按回车。直接按回车可取消。');
+  const input = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    process.stdout.write('任务地址: ');
+    for await (const line of input) {
+      const value = line.trim();
+      if (!value) return null;
+      try {
+        return validateTarget(value);
+      } catch (error) {
+        console.log(error.message);
+        process.stdout.write('请重新粘贴任务地址: ');
+      }
+    }
+    return null;
+  } finally {
+    input.close();
+  }
+}
+
+async function checkEnvironment(config) {
+  const { pw } = await ensureDependencies(config, log);
+  const channel = config.browser === 'edge' ? 'msedge' : config.browser;
+  const browser = await pw.chromium.launch(channel === 'auto' ? {} : { channel });
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<title>byyxt diagnostic</title>');
+    if (await page.title() !== 'byyxt diagnostic') throw new Error('浏览器自检失败。');
+  } finally {
+    await browser.close();
+  }
+  log('配置和浏览器自检通过。本次未打开课程网站。');
 }
 
 function acquireLock() {
@@ -116,11 +154,12 @@ process.on('SIGTERM', () => void cleanup(143));
 async function main() {
   const argv = process.argv.slice(2);
   if (argv.includes('--help')) {
-    console.log('用法: 双击 start.bat，或 node start.js [--target URL] [--browser auto|chrome|edge] [--limit N]');
+    console.log('用法: 双击 start.bat，或 node start.js [--target URL] [--browser auto|chrome|edge] [--limit N] [--check]');
     return;
   }
   if (Number(process.versions.node.split('.')[0]) < 20) throw new Error('需要 Node.js 20 或以上。');
-  const args = readArgs(argv);
+  const check = argv.includes('--check');
+  const args = readArgs(argv.filter(option => option !== '--check'));
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const config = {
     ...defaults,
@@ -136,6 +175,12 @@ async function main() {
     }
   }
   if (!['auto', 'chrome', 'edge'].includes(config.browser)) throw new Error('browser 必须是 auto、chrome 或 edge。');
+  if (typeof config.targetUrl !== 'string') throw new Error('配置项 targetUrl 必须是字符串。');
+  if (check) {
+    if (config.targetUrl) validateTarget(config.targetUrl);
+    await checkEnvironment(config);
+    return;
+  }
 
   acquireLock();
   dataReady = true;
@@ -145,11 +190,12 @@ async function main() {
 
   fs.rmSync(resultPath, { force: true });
   if (!config.targetUrl) {
-    const rl = createInterface({ input: process.stdin, output: process.stdout });
-    try {
-      config.targetUrl = validateTarget((await rl.question('请粘贴云学堂培训任务详情页地址，再按回车: ')).trim());
-    } finally {
-      rl.close();
+    config.targetUrl = await chooseTarget();
+    if (!config.targetUrl) {
+      reporter.update({ time: new Date().toISOString(), status: '已取消初始化', finished: true });
+      log('已取消初始化。');
+      await cleanup(0);
+      return;
     }
     const localConfig = path.join(dataDir, 'config.local.json');
     const persisted = { targetUrl: config.targetUrl };

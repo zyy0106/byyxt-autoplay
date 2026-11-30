@@ -1,5 +1,6 @@
 @echo off
 setlocal
+if /i "%~1"=="--check" set "BYYXT_DIAGNOSTIC=1"
 chcp 65001 >nul
 title byyxt-autoplay
 pushd "%~dp0" || exit /b 1
@@ -37,7 +38,7 @@ if errorlevel 1 (
   echo   https://nodejs.org/  choose an LTS version, v20 or newer
   echo Then double-click this file again.
   echo.
-  pause
+  if not defined BYYXT_DIAGNOSTIC pause
   popd
   exit /b 1
 )
@@ -57,6 +58,6 @@ echo ============================================
 echo   Exit code: %RUN_STATUS%
 echo   Data folder: %LOCALAPPDATA%\byyxt-autoplay
 echo ============================================
-pause
+if not defined BYYXT_DIAGNOSTIC pause
 popd
 exit /b %RUN_STATUS%

@@ -4,6 +4,8 @@
 
 ## Windows 使用
 
+[中文新手指南](docs/新手指南.md) · [常见问题排查](docs/常见问题.md)
+
 1. 下载仓库 ZIP 并解压到可写目录，双击 `start.bat`。首次运行需要联网准备 Node.js、Playwright 和 Chromium。
 2. 在云学堂从课程进入「学习任务」，复制地址栏中的任务详情页地址（包含 `statudentsHomeDetails`、`training_id` 和 `spu_guid`），按终端提示粘贴一次。
 3. 如需登录，在程序打开的浏览器中完成官方登录和验证。有效会话可在下次启动时继续使用。浏览器若提示需点击播放，请使用页面上的播放按钮。
@@ -22,7 +24,7 @@
 
 - macOS / Linux 可运行 `bash start.sh`，需要可用的图形桌面和浏览器系统依赖。
 - 油猴用户可安装 `byyxt-autoplay.user.js`，在已登录的任务页使用悬浮面板。它遵循浏览器自身的播放限制。
-- Node.js 需要 20 或以上。可用 `node start.js --help` 查看启动参数。依赖由 `package-lock.json` 锁定。运行 `npm run check` 检查 JavaScript 语法。
+- Node.js 需要 20 或以上。可用 `node start.js --help` 查看启动参数。依赖由 `package-lock.json` 锁定。运行 `npm run check` 检查 JavaScript 语法。维护者可用 `start.bat --check` 检查配置和依赖，再运行 `npm test` 执行本地测试。自检和测试均不打开课程网站。
 - `config.example.json` 是用户数据目录的配置参考。`browser` 支持 `auto`、`chrome`、`edge`；`limit` 为 0 时不限制本次处理数量。两个超时字段使用毫秒。
 - 旧版 OCR 源文件保留供历史维护，现行启动流程不加载它、不安装 Python 依赖。登录凭据只在官方浏览器页面输入。
 
