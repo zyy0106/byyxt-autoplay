@@ -1,19 +1,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-// 仅负责把实时进度写入 progress.json,供外部程序读取
 export class ProgressReporter {
-  constructor({ projectDir }) {
-    this.projectDir = projectDir;
-    this.latest = {};
+  constructor({ projectDir, log }) {
+    this.file = path.join(projectDir, 'progress.json');
+    this.log = log;
   }
 
   update(data) {
-    this.latest = data;
+    const temporary = this.file + '.tmp';
     try {
-      fs.writeFileSync(path.join(this.projectDir, 'progress.json'), JSON.stringify(this.latest, null, 2), 'utf8');
-    } catch {}
+      fs.writeFileSync(temporary, JSON.stringify(data, null, 2) + '\n');
+      fs.renameSync(temporary, this.file);
+    } catch (error) {
+      this.log('无法更新进度文件: ' + error.code);
+    }
   }
-
-  stop() {}
 }

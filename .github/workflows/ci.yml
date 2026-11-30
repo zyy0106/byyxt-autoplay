@@ -31,3 +31,34 @@ jobs:
           $tokens = $null; $errors = $null
           [System.Management.Automation.Language.Parser]::ParseFile('tools/install-node.ps1', [ref]$tokens, [ref]$errors) | Out-Null
           if ($errors) { $errors; exit 1 }
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install portable Node.js
+        shell: powershell
+        run: |
+          & .\tools\install-node.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          (Resolve-Path .\runtime\node).Path | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Run BAT and install project dependencies
+        shell: cmd
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/byyxt-browsers
+        run: call start.bat --check
+      - name: Check JavaScript, Python and configuration
+        shell: cmd
+        run: |
+          call npm run check || exit /b 1
+          python -m py_compile ocr/captcha_ocr.py || exit /b 1
+          node -e "for (const f of ['package.json', 'package-lock.json', 'config.example.json']) JSON.parse(require('fs').readFileSync(f, 'utf8'))"
+      - name: Run local test suite
+        shell: cmd
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/byyxt-browsers
+        run: call npm test
