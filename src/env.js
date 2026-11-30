@@ -56,29 +56,29 @@ export function runNpm(args, cwd) {
 
 export async function ensureDependencies(config, log) {
   const require = createRequire(path.join(projectDir, 'package.json'));
-  const expected = '1.62.1';
-  const resolvePlaywright = () => {
+  const expected = require('./package-lock.json').packages['node_modules/playwright'].version;
+  const packageDir = path.join(projectDir, 'node_modules', 'playwright');
+  const loadPlaywright = () => {
     try {
-      const manifest = require.resolve('playwright/package.json');
-      return require(manifest).version === expected ? manifest : null;
+      const manifest = JSON.parse(fs.readFileSync(path.join(packageDir, 'package.json'), 'utf8'));
+      return manifest.version === expected ? require(packageDir) : null;
     } catch {
       return null;
     }
   };
 
-  let manifest = resolvePlaywright();
-  if (!manifest) {
+  let pw = loadPlaywright();
+  if (!pw) {
     log('正在安装 Playwright，请保持网络连接…');
     const result = runNpm(['ci', '--no-audit', '--no-fund'], projectDir);
     if (result?.status !== 0) throw new Error('Playwright 安装失败，请检查 npm、网络和软件目录权限。');
-    manifest = resolvePlaywright();
-    if (!manifest) throw new Error('安装后仍无法加载要求的 Playwright 版本。');
+    pw = loadPlaywright();
+    if (!pw) throw new Error('安装后仍无法加载要求的 Playwright 版本。');
   }
 
-  const pw = require('playwright');
   if (config.browser === 'auto' && !fs.existsSync(pw.chromium.executablePath())) {
     log('正在下载 Chromium，请保持网络连接…');
-    const cli = path.join(path.dirname(manifest), 'cli.js');
+    const cli = path.join(packageDir, 'cli.js');
     const result = spawnSync(process.execPath, [cli, 'install', 'chromium'],
       { cwd: projectDir, stdio: 'inherit', timeout: 15 * 60 * 1000 });
     if (result.status !== 0 || !fs.existsSync(pw.chromium.executablePath())) {
