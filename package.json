@@ -5,7 +5,7 @@
   "type": "module",
   "license": "MIT",
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "keywords": [
     "byyxt",
@@ -21,6 +21,6 @@
     "check": "node --check start.js && node --check byyxt-autoplay.user.js && node --check src/env.js && node --check src/captcha.js && node --check src/login.js && node --check src/runner.js && node --check src/reporter.js"
   },
   "dependencies": {
-    "playwright": "^1.62.1"
+    "playwright": "1.62.1"
   }
 }

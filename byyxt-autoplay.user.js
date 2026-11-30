@@ -6,6 +6,7 @@
 // @match        https://byyxt.pupedu.cn/*
 // @run-at       document-start
 // @grant        none
+// @noframes
 // ==/UserScript==
 
 (function () {
@@ -14,9 +15,7 @@
   /* ====================== 配置 ====================== */
   const CFG = {
     autoStart: true,          // 进入任务详情页后自动开始
-    rate: 16,                 // 播放倍速(Chrome 最大 16)
-    mute: true,               // 静音播放(绕过自动播放限制)
-    fastSeek: false,          // true:先尝试直接跳到结尾(仅在未开启防拖拽时生效)
+    limit: 0,
     doneWaitMs: 3500,         // 服务端确认完成后的停留时间
     sectionTimeoutMs: 30000,  // 等待课程区域/视频出现的超时
     maxWatchMs: 45 * 60 * 1000, // 单个视频最长等待(到时间还没完成就跳过)
@@ -26,14 +25,10 @@
   try { if (window.__BYYXT_CONFIG__) Object.assign(CFG, window.__BYYXT_CONFIG__); } catch (e) {}
 
   const STATE_KEY = '__byyxt_autoplay__';
-  // pStatIf 完成上报加密密钥(平台前端内置的固定值)
-  const AES_KEY_HEX = '8c1ef35c1a24f94ce6422f3c4b77e19bec2aaec9c0d72251b82ccf40b22561a84c876c19d2cb9a';
-
   const log = (...a) => console.log('%c[byyxt]', 'color:#0b8a5f;font-weight:bold', ...a);
 
   /* ====================== 状态 ====================== */
-  const State = { doneReported: false };
-
+  let playbackRevision = 0;
   let state = {
     running: false,
     paused: false,
@@ -61,74 +56,14 @@
     try { sessionStorage.removeItem(STATE_KEY); } catch (e) {}
   }
 
-  /* ====================== 加密 / 完成上报检测 ====================== */
-  function hexToBytes(hex) {
-    const out = new Uint8Array(hex.length / 2);
-    for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
-    return out;
-  }
-  function b64ToBytes(b64) {
-    const bin = atob(b64);
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out;
-  }
-  async function decryptPayload(body) {
-    let obj = body;
-    if (typeof body === 'string') obj = JSON.parse(body);
-    if (!obj || typeof obj !== 'object' || !obj.data || !obj.jfug) return null;
-    const keyBuf = await crypto.subtle.digest('SHA-256', hexToBytes(AES_KEY_HEX));
-    const key = await crypto.subtle.importKey('raw', keyBuf, { name: 'AES-CBC' }, false, ['decrypt']);
-    const iv = b64ToBytes(obj.jfug);
-    const ct = b64ToBytes(obj.data);
-    const pt = await crypto.subtle.decrypt({ name: 'AES-CBC', iv }, key, ct);
-    return JSON.parse(new TextDecoder().decode(pt));
-  }
-  function isDoneReport(payload) {
-    try {
-      const base = payload && payload.base_data;
-      const lesson = payload && payload.lesson_data && payload.lesson_data[0];
-      if (!base || !lesson) return false;
-      const key = btoa(String(base.time_stamp)).slice(2, 8);
-      return String(lesson[key]) === '1';
-    } catch (e) {
-      return false;
-    }
-  }
-
-  function hookPStatIf() {
-    const origOpen = XMLHttpRequest.prototype.open;
-    const origSend = XMLHttpRequest.prototype.send;
-    XMLHttpRequest.prototype.open = function (method, url, ...rest) {
-      try { this.__byyxtUrl = typeof url === 'string' ? url : String(url); } catch (e) {}
-      return origOpen.apply(this, arguments);
-    };
-    XMLHttpRequest.prototype.send = function (body) {
-      try {
-        const url = this.__byyxtUrl || '';
-        if (url.includes('stat/pStatIf')) {
-          const xhr = this;
-          xhr.addEventListener('loadend', () => {
-            decryptPayload(body).then(payload => {
-              if (isDoneReport(payload)) {
-                State.doneReported = true;
-                log('检测到完成上报(服务端已收到)');
-              }
-            }).catch(() => {});
-          });
-        }
-      } catch (e) {}
-      return origSend.apply(this, arguments);
-    };
-  }
-
   /* ====================== 拦截 window.open,把课程页转到当前标签 ====================== */
   function hookWindowOpen() {
     const orig = window.open;
     window.open = function (url, name, features) {
       try {
         const u = String(url || '');
-        if (/\/c\/pc\/viewer|\/e-textbook2/.test(u) && /pupedu\.cn/.test(location.hostname)) {
+        const target = new URL(u, location.href);
+        if (u && target.origin === location.origin && /\/c\/pc\/viewer|\/e-textbook2/.test(target.pathname)) {
           try { sessionStorage.setItem(STATE_KEY + '_nav', u); } catch (e) {}
           setTimeout(() => { location.assign(u); }, 60);
           return null;
@@ -184,12 +119,16 @@
     };
     const pauseBtn = mkBtn('暂停', () => {
       state.paused = !state.paused;
+      playbackRevision++;
+      if (state.paused) pickVideo()?.pause();
       saveState();
       pauseBtn.textContent = state.paused ? '继续' : '暂停';
       if (!state.paused) run();
     });
     const stopBtn = mkBtn('停止', () => {
       state.running = false; state.stopped = true; saveState();
+      playbackRevision++;
+      pickVideo()?.pause();
       setStatus('已停止');
     });
     bar.append(pauseBtn, stopBtn);
@@ -259,7 +198,7 @@
     }
     if (loginLimited()) { warnStop('⚠ 检测到该账号存在其他登录(登录设备数超限),已停止。请在其他设备退出登录后重试'); return; }
     if (!items.length) {
-      setStatus('✅ 没有待处理的视频(已全部完成或已跳过)');
+      setStatus('没有可继续播放的任务，请在列表核对完成状态');
       state.running = false;
       saveState();
       return;
@@ -268,6 +207,14 @@
       state.totalPending = items.length;
       saveState();
     }
+    const remaining = [...document.querySelectorAll('.categroy_item')].filter(el =>
+      isVideoItem(el) && !isDoneItem(el)
+    ).length;
+    if (CFG.limit > 0 && state.totalPending - remaining >= CFG.limit) {
+      warnStop('已达到本次处理数量');
+      return;
+    }
+    if (state.paused || state.stopped) return;
     const item = items[0];
     const name = getItemName(item);
     const played = (state.playCounts && state.playCounts[name]) || 0;
@@ -304,16 +251,6 @@
   }
 
   /* ====================== 课程播放页 ====================== */
-  function setupVideo(video) {
-    try {
-      video.muted = CFG.mute;
-      video.defaultPlaybackRate = CFG.rate;
-      video.playbackRate = CFG.rate;
-      const p = video.play();
-      if (p && p.catch) p.catch(() => {});
-    } catch (e) {}
-  }
-
   function pickVideo() {
     const sels = ['.viewer-player video', '.video_player_box video', '.video_box video', '.video_content video', 'video'];
     for (const s of sels) {
@@ -323,41 +260,25 @@
     return null;
   }
 
-  async function enforcePlayback(video) {
-    if (!video || video.done) return true;
-    let finished = false;
+  async function watchVideo(video, revision) {
     const start = Date.now();
-    const endedHandler = () => { State.doneReported = true; finish(); };
-    const errorHandler = () => { finish(); };
-    video.addEventListener('ended', endedHandler, { once: true });
-    video.addEventListener('error', errorHandler, { once: true });
-    const finish = () => {
-      if (finished) return;
-      finished = true;
-      clearInterval(iv);
-    };
-    if (CFG.fastSeek && Number.isFinite(video.duration) && video.duration > 30) {
+    let mediaError = false;
+    const markError = () => { mediaError = true; };
+    video.addEventListener('error', markError, { once: true });
+    try {
       try {
-        const seek = () => { video.currentTime = Math.max(0, video.duration - 1); };
-        if (video.readyState >= 1) seek(); else video.addEventListener('loadedmetadata', seek, { once: true });
-      } catch (e) {}
-    }
-    const iv = setInterval(() => {
-      if (finished) return;
-      if (loginLimited()) { finish(); return; }
-      if (State.doneReported || video.ended) { finish(); return; }
-      try {
-        if (video.paused && !video.ended) { const p = video.play(); if (p && p.catch) p.catch(() => {}); }
-        if (Math.abs(video.playbackRate - CFG.rate) > 0.01) video.playbackRate = CFG.rate;
-        if (!video.muted) video.muted = CFG.mute;
-      } catch (e) {}
-      if (Date.now() - start > CFG.maxWatchMs) {
-        log('超时未完成,跳过:', state.currentName);
-        finish();
+        await video.play();
+      } catch {
+        setStatus('请在播放器中手动点击播放');
       }
-    }, CFG.pollMs);
-    await new Promise(r => { const t = setInterval(() => { if (finished) { clearInterval(t); r(); } }, 300); });
-    return !!(State.doneReported || video.ended);
+      while (revision === playbackRevision && !state.stopped && !state.paused && !loginLimited() &&
+             !video.ended && !mediaError && Date.now() - start < CFG.maxWatchMs) {
+        await sleep(CFG.pollMs);
+      }
+      return video.ended;
+    } finally {
+      video.removeEventListener('error', markError);
+    }
   }
 
   function goBack() {
@@ -372,8 +293,9 @@
   }
 
   async function viewerLoop() {
-    if (!state.running || state.stopped) return;
+    if (!state.running || state.stopped || state.paused) return;
     if (loginLimited()) { warnStop('⚠ 检测到该账号存在其他登录(登录设备数超限),已停止。请在其他设备退出登录后重试'); return; }
+    const revision = ++playbackRevision;
     setStatus(`播放中: ${state.currentName || '(课程)'}`);
     const guid = new URLSearchParams(location.search).get('section_guid');
 
@@ -391,7 +313,8 @@
       }
     }
 
-    if (!video && !State.doneReported) {
+    if (revision !== playbackRevision || state.stopped || state.paused) return;
+    if (!video) {
       // 可能视频接口较慢或页面未就绪:整页重载一次再试(状态仍在 sessionStorage)
       if (!new URL(location.href).searchParams.has('__retry')) {
         const u = new URL(location.href);
@@ -405,24 +328,20 @@
       return;
     }
 
-    if (State.doneReported) {
-      state.doneCount = (state.doneCount || 0) + 1;
-      saveState();
-      setStatus('已完成,返回列表…');
+    const ended = await watchVideo(video, revision);
+    if (revision !== playbackRevision || state.stopped || state.paused) return;
+    if (loginLimited()) {
+      warnStop('检测到登录设备限制，已停止');
+      return;
+    }
+    if (ended) {
+      setStatus('播放结束，返回列表核对任务状态…');
     } else {
-      setupVideo(video);
-      const ok = await enforcePlayback(video);
-      if (ok) {
-        state.doneCount = (state.doneCount || 0) + 1;
-        saveState();
-        setStatus('已完成,返回列表…');
-      } else {
-        recordAttempt(state.currentName);
-        setStatus('视频播放异常,返回列表重试');
-      }
+      recordAttempt(state.currentName);
+      setStatus('播放异常或超时，返回任务列表');
     }
     await sleep(CFG.doneWaitMs);
-    goBack();
+    if (revision === playbackRevision && !state.stopped && !state.paused) goBack();
   }
 
   /* ====================== 主入口 ====================== */
@@ -439,7 +358,6 @@
 
   function boot() {
     try { hookWindowOpen(); } catch (e) { log('window.open 拦截失败', e); }
-    try { hookPStatIf(); } catch (e) { log('上报拦截失败', e); }
     loadState();
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', () => {
