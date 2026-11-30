@@ -50,7 +50,9 @@ jobs:
         shell: cmd
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/byyxt-browsers
-        run: call start.bat --check
+        run: |
+          call start.bat --check || exit /b 1
+          call start.bat --check --browser chromium
       - name: Check JavaScript, Python and configuration
         shell: cmd
         run: |

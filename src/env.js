@@ -54,6 +54,18 @@ export function runNpm(args, cwd) {
   return spawnSync(npm, args, { cwd, stdio: 'inherit', timeout: 10 * 60 * 1000 });
 }
 
+export function browserOptions(mode, platform = process.platform, env = process.env) {
+  if (mode === 'chrome') return { channel: 'chrome' };
+  if (platform === 'win32' && (mode === 'auto' || mode === 'edge')) {
+    for (const root of [env['ProgramFiles(x86)'], env.ProgramFiles, env.ProgramW6432, env.LOCALAPPDATA]) {
+      if (!root || !path.isAbsolute(root)) continue;
+      const executablePath = path.join(root, 'Microsoft', 'Edge', 'Application', 'msedge.exe');
+      if (fs.existsSync(executablePath)) return { executablePath };
+    }
+  }
+  return mode === 'edge' ? { channel: 'msedge' } : {};
+}
+
 export async function ensureDependencies(config, log) {
   const require = createRequire(path.join(projectDir, 'package.json'));
   const expected = require('./package-lock.json').packages['node_modules/playwright'].version;
@@ -76,7 +88,12 @@ export async function ensureDependencies(config, log) {
     if (!pw) throw new Error('安装后仍无法加载要求的 Playwright 版本。');
   }
 
-  if (config.browser === 'auto' && !fs.existsSync(pw.chromium.executablePath())) {
+  const options = browserOptions(config.browser);
+  const managed = !options.channel && !options.executablePath;
+  if (options.executablePath || options.channel === 'msedge') {
+    log('使用已安装的 Microsoft Edge，跳过 Chromium 下载。');
+  }
+  if (managed && !fs.existsSync(pw.chromium.executablePath())) {
     log('正在下载 Chromium，请保持网络连接…');
     const cli = path.join(packageDir, 'cli.js');
     const result = spawnSync(process.execPath, [cli, 'install', 'chromium'],
@@ -85,5 +102,5 @@ export async function ensureDependencies(config, log) {
       throw new Error('Chromium 安装失败，请检查网络和磁盘空间。');
     }
   }
-  return { pw };
+  return { pw, browserOptions: options };
 }

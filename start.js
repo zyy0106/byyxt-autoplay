@@ -105,9 +105,8 @@ async function chooseTarget() {
 }
 
 async function checkEnvironment(config) {
-  const { pw } = await ensureDependencies(config, log);
-  const channel = config.browser === 'edge' ? 'msedge' : config.browser;
-  const browser = await pw.chromium.launch(channel === 'auto' ? {} : { channel });
+  const { pw, browserOptions } = await ensureDependencies(config, log);
+  const browser = await pw.chromium.launch(browserOptions);
   try {
     const page = await browser.newPage();
     await page.setContent('<title>byyxt diagnostic</title>');
@@ -154,7 +153,7 @@ process.on('SIGTERM', () => void cleanup(143));
 async function main() {
   const argv = process.argv.slice(2);
   if (argv.includes('--help')) {
-    console.log('用法: 双击 start.bat，或 node start.js [--target URL] [--browser auto|chrome|edge] [--limit N] [--check]');
+    console.log('用法: 双击 start.bat，或 node start.js [--target URL] [--browser auto|edge|chrome|chromium] [--limit N] [--check]');
     return;
   }
   if (Number(process.versions.node.split('.')[0]) < 20) throw new Error('需要 Node.js 20 或以上。');
@@ -174,7 +173,7 @@ async function main() {
       throw new Error('配置项 ' + key + ' 必须是有效整数。');
     }
   }
-  if (!['auto', 'chrome', 'edge'].includes(config.browser)) throw new Error('browser 必须是 auto、chrome 或 edge。');
+  if (!['auto', 'edge', 'chrome', 'chromium'].includes(config.browser)) throw new Error('browser 必须是 auto、edge、chrome 或 chromium。');
   if (typeof config.targetUrl !== 'string') throw new Error('配置项 targetUrl 必须是字符串。');
   if (check) {
     if (config.targetUrl) validateTarget(config.targetUrl);
@@ -211,9 +210,9 @@ async function main() {
   }
 
   log('正在检查浏览器运行环境…');
-  const { pw } = await ensureDependencies(config, log);
-  const ctx = { projectDir: __dirname, dataDir, pw };
-  const launched = await runner.launchBrowser(ctx, config, log);
+  const dependencies = await ensureDependencies(config, log);
+  const ctx = { projectDir: __dirname, dataDir, ...dependencies };
+  const launched = await runner.launchBrowser(ctx, log);
   context = launched.context;
   const loginResult = await login.ensureLogin(launched.page, config.targetUrl, log);
   const result = loginResult === 'ready'

@@ -3,13 +3,12 @@ import path from 'node:path';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-export async function launchBrowser(ctx, config, log) {
+export async function launchBrowser(ctx, log) {
   const launchOpts = {
+    ...ctx.browserOptions,
     headless: false,
     viewport: { width: 1440, height: 900 },
   };
-  const mode = String(config.browser || 'auto').toLowerCase();
-  if (mode !== 'auto') launchOpts.channel = mode === 'edge' ? 'msedge' : mode;
   const profileDir = path.join(ctx.dataDir, 'browser');
   log('浏览器数据目录: ' + profileDir);
   const context = await ctx.pw.chromium.launchPersistentContext(profileDir, launchOpts);
